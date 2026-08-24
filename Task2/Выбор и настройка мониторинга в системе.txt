@@ -1,0 +1,48 @@
+Выбор и настройка мониторинга в системе
+
+1. Мотивация
+Без метрик поломку видно по жалобам. Заказ идёт магазин → CRM → очередь → MES.
+Мониторинг: быстрее найти сбой, меньше простоя, понять узкое место, безопаснее менять систему, видеть заказы.
+
+
+2. Подход
+- Shop / CRM / MES API — RED (запросы).
+- БД, S3, машины — USE (ресурсы).
+- RabbitMQ — USE (очередь = ресурс).
+- Путь клиента в магазине — четыре золотых сигнала.
+
+
+3. Метрики
+
+DLX letters в RabbitMQ — потерянный заказ. queue
+Messages in flight в RabbitMQ — зависли на расчёте цены. queue
+RPS Shop / CRM / MES API — Rate, 0 = сервис мёртв. endpoint, method
+RPS per user CRM / MES — мало пользователей, виден зацикленный клиент. user_id
+CPU % трёх API — MES упрётся в CPU на цене. instance
+Memory трёх API — 3D съедает RAM. instance
+Memory Shop DB / MES DB — общая Shop DB, кончится память у обоих API. instance
+Connections Shop DB / MES DB — saturation, два API на Shop DB. instance, state
+Latency трёх API — Duration, смотреть p95. endpoint
+Size S3 — некуда грузить 3D. нет (или bucket)
+Size Shop DB / MES DB — диск 100% = нет записи заказов. instance
+HTTP 200 трёх API — успешный трафик. endpoint
+HTTP 500 трёх API — Errors (дубль shop 500 считаю один раз). endpoint
+Simultaneous sessions трёх API — держит клиентов, скоро отказ. instance
+Kb recv/sent Shop API и MES API — тормоза из-за 3D, не SQL. instance
+
+4. Дашборды
+Клиент (золотые сигналы) → сервисы (RED) → ресурсы (USE).
+Алерты: 5xx, магазин лёг, очередь/брокер, диск БД, DLQ, заказы не доходят в MES.
+
+
+5. План действий
+Стек: Prometheus + Grafana + Alertmanager.
+
+1. Инстанс Prometheus.
+2. Grafana, три дашборда.
+3. Micrometer /actuator/prometheus на Shop и CRM API, аналог на MES API (C#).
+4. CPU, память, диск с машин.
+5. Соединения и размер БД.
+6. Плагин Prometheus у RabbitMQ.
+7. Счётчик заказов в приложениях.
+8. Alertmanager: почта + чат.

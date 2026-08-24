@@ -1,0 +1,48 @@
+
+1. Откуда логи
+Сразу: Shop API, CRM API, MES API, RabbitMQ
+Позже: ошибки Postgres
+Не сразу: браузеры, S3 (upload/download пишем в лог API).
+
+
+2. INFO (JSON: time, level, service, event, order_id, trace_id)
+1. Создание заказа — time, customer_id, order_id.
+2. Загрузка 3D — time, customer_id, order_id, ключ S3, размер (не файл).
+3. Смена статуса — time, customer_id, order_id, old→new, кто сменил.
+4. Подтверждение продавцом — time, seller_id, order_id.
+5. Publish в RabbitMQ — time, order_id, queue, message_id.
+6. Consume — time, order_id, queue, message_id.
+7. Расчёт цены — time, order_id, ok/fail.
+8. Назначение оператора — time, order_id, operator_id.
+9. HTTP по заказу — method, endpoint, 200. Не логируем GET каталога.
+
+Другие уровни:
+WARN — ретраи, медленная БД.
+ERROR — не записали, DLX, 500. Без тела запроса с ПДн.
+DEBUG — только стенд.
+FATAL — падение процесса. TRACE не используем.
+
+
+3. Мотивация
+Поиск заказа по номеру, кто сменил статус, дыра publish без consume, алерт «10 000 заказов/сек».
+Метрики: время поиска в Kibana; ERROR/час; publish без consume; время ответа поддержки; найденные зависания.
+
+
+4. Предлагаемое решение
+1. Логи трёх API — дешевле, поиск по order_id.
+2. Трейс тех же API + заголовки RabbitMQ.
+3. Логи брокера и ERROR Postgres.
+4. Фронты/S3 — если останется время.
+
+Filebeat → Elasticsearch → Kibana.
+Можно: id, статус, ключ S3, trace_id.
+Нельзя: пароли, токены, email, телефон, ФИО, карта, 3D, SQL с ПДн.
+Kibana не в интернете. Чтение: Поддержка, Разработка. Админ — индексы. Продавцу/клиенту — нет.
+Отдельный индекс: logs-shop-api, logs-crm-api, logs-mes-api, logs-rabbitmq, позже logs-postgres.
+14 дней, потом ILM-удаление. DEBUG не храним.
+Оценка: 5–15 ГБ на сервис / 14 дней, если нет GET каталога.
+
+
+5. Анализ
+Алерты: да. Всплеск ERROR, DLX, publish без consume, диск ES > 80%. Чат + тикет.
+Аномалии: да. 4 создания заказа → 10 000/сек = скрипт/DDoS. Алерт + rate limit, заказы не удалять
